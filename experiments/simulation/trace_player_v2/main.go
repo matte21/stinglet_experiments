@@ -337,8 +337,8 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 			numClusters := len(c.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 			w.clusters = make([]*cluster, numClusters)
 
-			for agentI, agent := range cfg.Agents {
-				for specI, spec := range c.Specs {
+			for specI, spec := range c.Specs {
+				for agentI, agent := range cfg.Agents {
 					for hostResI, hostResources := range cfg.HostResources {
 						clusterIdx := agentI*len(c.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
 						w.clusters[clusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent.Name, hostResources.Name, agent, spec.NumHosts, hostResources, c.CXLMemPercent)
