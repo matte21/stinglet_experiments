@@ -329,20 +329,11 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 			db:                 db,
 		}
 
-		workItemIsBothReadAndProcess := i >= numWorkers-len(cfg.Traces)
-		if workItemIsBothReadAndProcess {
+		readerAlsoProcesses := i >= numWorkers-len(cfg.Traces)
+		if readerAlsoProcesses {
 			// If we're here readers of trace events are also processors of events.
 			numClusters := len(t.Specs) * len(cfg.Agents) * len(cfg.HostResources)
-			w.clusters = make([]*cluster, numClusters)
-
-			for specI, spec := range t.Specs {
-				for agentI, agent := range cfg.Agents {
-					for hostResI, hostResources := range cfg.HostResources {
-						clusterIdx := agentI*len(t.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
-						w.clusters[clusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, t.CXLMemPercent)
-					}
-				}
-			}
+			w.clusters = newClustersForProcessorOrDie(ctx, cfg, t, 0, numClusters)
 		}
 
 		workItems[i] = w
