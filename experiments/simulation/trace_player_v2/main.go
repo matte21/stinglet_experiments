@@ -352,19 +352,12 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 
 	for i := len(cfg.Traces); i < numWorkers; i++ {
 		traceIdx := i % len(cfg.Traces)
-		trace := cfg.Traces[traceIdx]
-		startClusterIdx, endClusterIdx := clusterIndicesForProcessor(cfg, numWorkers, i)
-		clusters := newClustersForProcessorOrDie(ctx, cfg, trace, startClusterIdx, endClusterIdx)
-		ch := make(chan traceEvent, eventsBufferLength)
-		w := work{
-			machineID:          trace.MachineID,
-			logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
-			inChan:             ch,
-			clusters:           clusters,
-		}
-		// wire the out channel for the corresponding reader.
-		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, ch)
+
+		w, procEventsChan := newWorkForProcessor(ctx, cfg, traceIdx, numWorkers, i)
 		workItems = append(workItems, w)
+
+		// wire the out channel for the corresponding reader.
+		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, procEventsChan)
 	}
 
 	workLeftovers := make(map[int]struct{})
@@ -373,6 +366,22 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 	}
 
 	return workItems, workLeftovers
+}
+
+// newWorkForProcessor returns the work item for a processor-only worker, and the send side of the
+// channel that the work item receives trace events from (to be wired to the trace's reader).
+func newWorkForProcessor(ctx context.Context, cfg *Cfg, traceIdx, numWorkers, workerIdx int) (work, chan<- traceEvent) {
+	trace := cfg.Traces[traceIdx]
+	startClusterIdx, endClusterIdx := clusterIndicesForProcessor(cfg, numWorkers, workerIdx)
+	clusters := newClustersForProcessorOrDie(ctx, cfg, trace, startClusterIdx, endClusterIdx)
+	ch := make(chan traceEvent, eventsBufferLength)
+	w := work{
+		machineID:          trace.MachineID,
+		logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
+		inChan:             ch,
+		clusters:           clusters,
+	}
+	return w, ch
 }
 
 // clusterIndicesForProcessor returns the range [startClusterIdx, endClusterIdx) of the indices of
