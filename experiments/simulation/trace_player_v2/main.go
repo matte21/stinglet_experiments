@@ -50,6 +50,8 @@ const (
 	miniDefaultK8sScheduler = "mini-default-k8s-sched"
 
 	farMemK8sSchedResource = "mol.gatech/far-mem"
+
+	eventsBufferLength = 5
 )
 
 var midToLoggingPeriod = map[int]int64{
@@ -353,7 +355,7 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		trace := cfg.Traces[traceIdx]
 		startClusterIdx, endClusterIdx := clusterIndicesForProcessor(cfg, numWorkers, i)
 		clusters := newClustersForProcessorOrDie(ctx, cfg, trace, startClusterIdx, endClusterIdx)
-		ch := make(chan traceEvent, 5)
+		ch := make(chan traceEvent, eventsBufferLength)
 		w := work{
 			machineID:          trace.MachineID,
 			logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
