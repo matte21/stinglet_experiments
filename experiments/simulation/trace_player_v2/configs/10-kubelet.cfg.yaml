@@ -1,4 +1,4 @@
-clusters:
+traces:
   - machineId: 10
     specs:
       - numberOfHosts: 210

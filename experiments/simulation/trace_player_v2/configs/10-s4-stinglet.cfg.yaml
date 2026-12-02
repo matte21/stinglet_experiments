@@ -1,4 +1,4 @@
-clusters:
+traces:
   - machineId: 10
     cxlMemoryPercent: 11
     specs:

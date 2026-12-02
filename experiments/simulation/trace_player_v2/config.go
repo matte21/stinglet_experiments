@@ -15,7 +15,7 @@ type clusterSpec struct {
 	SchedulingAlgo string `yaml:"schedulingAlgorithm"`
 }
 
-type clusterCfg struct {
+type traceCfg struct {
 	Specs         []*clusterSpec `yaml:"specs"`
 	MachineID     int            `yaml:"machineId"`
 	CXLMemPercent float64        `yaml:"cxlMemoryPercent"`
@@ -49,7 +49,7 @@ type agentCfg struct {
 
 type Cfg struct {
 	// At least one is required.
-	Clusters []*clusterCfg `yaml:"clusters"`
+	Traces []*traceCfg `yaml:"traces"`
 
 	// At least one is required.
 	HostResources []hostResourcesCfg `yaml:"hostResources"`
@@ -85,30 +85,30 @@ func parseCfg(cfgFilePath string) (*Cfg, error) {
 }
 
 func validateCfg(c *Cfg) error {
-	if len(c.Clusters) == 0 {
-		return fmt.Errorf("at least one cluster config is required")
+	if len(c.Traces) == 0 {
+		return fmt.Errorf("at least one trace config is required")
 	}
 	if len(c.HostResources) == 0 {
 		return fmt.Errorf("at least one hostResources config is required")
 	}
 
-	for _, cl := range c.Clusters {
-		if (cl.CXLMemPercent) < 0 {
-			return fmt.Errorf("each cluster's cxlMemoryPercent must be >= 0; cluster machineId=%d has cxlMemoryPercent=%f",
-				cl.MachineID, cl.CXLMemPercent)
+	for _, t := range c.Traces {
+		if (t.CXLMemPercent) < 0 {
+			return fmt.Errorf("each trace's cxlMemoryPercent must be >= 0; trace machineId=%d has cxlMemoryPercent=%f",
+				t.MachineID, t.CXLMemPercent)
 		}
-		cl.CXLMemPercent = cl.CXLMemPercent / 100
-		if len(cl.Specs) == 0 {
-			return fmt.Errorf("each cluster must have at least one spec (scheduling algorithm + number of hosts), cluster machineId=%d has none", cl.MachineID)
+		t.CXLMemPercent = t.CXLMemPercent / 100
+		if len(t.Specs) == 0 {
+			return fmt.Errorf("each trace must have at least one spec (scheduling algorithm + number of hosts), trace machineId=%d has none", t.MachineID)
 		}
-		for i, s := range cl.Specs {
+		for i, s := range t.Specs {
 			if s.NumHosts <= 0 {
-				return fmt.Errorf("cluster machineId=%d, spec=%d: numberOfHosts must be > 0", cl.MachineID, i)
+				return fmt.Errorf("trace machineId=%d, spec=%d: numberOfHosts must be > 0", t.MachineID, i)
 			}
 			schedAlgo := strings.ToLower(strings.TrimSpace(s.SchedulingAlgo))
 			if schedAlgo != "leastallocated" && schedAlgo != "mostallocated" {
-				return fmt.Errorf("cluster machineId=%d, spec=%d: unknown schedulingAlgorithm %q, "+
-					"must be LeastAllocated or MostAllocated", cl.MachineID, i, s.SchedulingAlgo)
+				return fmt.Errorf("trace machineId=%d, spec=%d: unknown schedulingAlgorithm %q, "+
+					"must be LeastAllocated or MostAllocated", t.MachineID, i, s.SchedulingAlgo)
 			}
 		}
 	}

@@ -75,7 +75,7 @@ func main() {
 
 	cfg := parseCfgOrDie(*cfgFile)
 
-	db, closeConnFunc := connectToTraceDBOrDie(*traceDBFile, len(cfg.Clusters))
+	db, closeConnFunc := connectToTraceDBOrDie(*traceDBFile, len(cfg.Traces))
 	defer closeConnFunc()
 
 	// TODO: a single ctx/cancel fot all workers is too coarse-grained, we need to switch to
@@ -314,34 +314,32 @@ func connectToTraceDBOrDie(dbFile string, numConns int) (*sql.DB, func()) {
 	return db, closeDB
 }
 
-// TODO: fix naming inside the following function: we use "cluster" to mean two completely separate
-// things.
 // TODO: this function assumes that numWorkers <= num of effective work items. If the assumption
 // isn't met it's buggy. But it should be easy to fix that: at some point, do that.
 func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int) ([]work, map[int]struct{}) {
 	numWorkItems := numWorkers
-	if numWorkers < len(cfg.Clusters) {
-		numWorkItems = len(cfg.Clusters)
+	if numWorkers < len(cfg.Traces) {
+		numWorkItems = len(cfg.Traces)
 	}
-	workItems := make([]work, len(cfg.Clusters), numWorkItems)
+	workItems := make([]work, len(cfg.Traces), numWorkItems)
 
-	for i, c := range cfg.Clusters {
+	for i, t := range cfg.Traces {
 		w := work{
-			machineID:          c.MachineID,
-			logginPeriodEvents: midToLoggingPeriod[c.MachineID],
+			machineID:          t.MachineID,
+			logginPeriodEvents: midToLoggingPeriod[t.MachineID],
 			db:                 db,
 		}
 
-		if i >= numWorkers-len(cfg.Clusters) {
+		if i >= numWorkers-len(cfg.Traces) {
 			// If we're here readers of trace events are also processors of events.
-			numClusters := len(c.Specs) * len(cfg.Agents) * len(cfg.HostResources)
+			numClusters := len(t.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 			w.clusters = make([]*cluster, numClusters)
 
-			for specI, spec := range c.Specs {
+			for specI, spec := range t.Specs {
 				for agentI, agent := range cfg.Agents {
 					for hostResI, hostResources := range cfg.HostResources {
-						clusterIdx := agentI*len(c.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
-						w.clusters[clusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, c.CXLMemPercent)
+						clusterIdx := agentI*len(t.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
+						w.clusters[clusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, t.CXLMemPercent)
 					}
 				}
 			}
@@ -350,28 +348,28 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		workItems[i] = w
 	}
 
-	// Minimum number of workers that are only processors for each cfg cluster AKA machine ID.
-	minNumProcessorsOnly := (numWorkers / len(cfg.Clusters)) - 1
+	// Minimum number of workers that are only processors for each cfg trace AKA machine ID.
+	minNumProcessorsOnly := (numWorkers / len(cfg.Traces)) - 1
 
-	// All cluster IDs < the following one have one more processor on top of minNumProcessorsOnly.
-	minClusterIDWOExtraProcessor := numWorkers % len(cfg.Clusters)
+	// All trace indices < the following one have one more processor on top of minNumProcessorsOnly.
+	minTraceIdxWOExtraProcessor := numWorkers % len(cfg.Traces)
 
-	for i := len(cfg.Clusters); i < numWorkers; i++ {
-		clusterID := i % len(cfg.Clusters)
+	for i := len(cfg.Traces); i < numWorkers; i++ {
+		traceIdx := i % len(cfg.Traces)
 
-		numProcessorsForThisCluster := minNumProcessorsOnly
-		if clusterID < minClusterIDWOExtraProcessor {
-			numProcessorsForThisCluster++
+		numProcessorsForThisTrace := minNumProcessorsOnly
+		if traceIdx < minTraceIdxWOExtraProcessor {
+			numProcessorsForThisTrace++
 		}
 
-		clus := cfg.Clusters[clusterID]
-		totNumClusters := len(clus.Specs) * len(cfg.Agents) * len(cfg.HostResources)
+		trace := cfg.Traces[traceIdx]
+		totNumClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 
 		// Now, determine how many clusters this processor must process.
-		procIdx := i / len(cfg.Clusters)
+		procIdx := i / len(cfg.Traces)
 
-		numClustersForThisProcessor := totNumClusters / numProcessorsForThisCluster
-		maxProcIdxWExcessCluster := totNumClusters % numProcessorsForThisCluster
+		numClustersForThisProcessor := totNumClusters / numProcessorsForThisTrace
+		maxProcIdxWExcessCluster := totNumClusters % numProcessorsForThisTrace
 		if procIdx <= maxProcIdxWExcessCluster {
 			numClustersForThisProcessor++
 		}
@@ -386,35 +384,35 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		// TODO: this loop is perversely inefficient, speed it up.
 	outer:
 		for agentI, agent := range cfg.Agents {
-			for specI, spec := range clus.Specs {
+			for specI, spec := range trace.Specs {
 				for hostResI, hostResources := range cfg.HostResources {
-					clusterIdx := agentI*len(clus.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
+					clusterIdx := agentI*len(trace.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
 					if clusterIdx < startClusterIdx {
 						continue
 					}
 					if clusterIdx >= endClusterIdx {
 						break outer
 					}
-					thisProcClusters[clusterIdx-startClusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, clus.CXLMemPercent)
+					thisProcClusters[clusterIdx-startClusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, trace.CXLMemPercent)
 				}
 			}
 		}
 
 		ch := make(chan traceEvent, 5)
 		w := work{
-			machineID:          cfg.Clusters[clusterID].MachineID,
-			logginPeriodEvents: midToLoggingPeriod[cfg.Clusters[clusterID].MachineID],
+			machineID:          trace.MachineID,
+			logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
 			inChan:             ch,
 			clusters:           thisProcClusters,
 		}
 		// wire the out channel for the corresponding reader.
-		workItems[clusterID].outChans = append(workItems[clusterID].outChans, ch)
+		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, ch)
 
 		workItems = append(workItems, w)
 	}
 
 	workLeftovers := make(map[int]struct{})
-	for i := numWorkers; i < len(cfg.Clusters); i++ {
+	for i := numWorkers; i < len(cfg.Traces); i++ {
 		workLeftovers[i] = struct{}{}
 	}
 
