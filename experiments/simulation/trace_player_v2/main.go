@@ -319,10 +319,7 @@ func connectToTraceDBOrDie(dbFile string, numConns int) (*sql.DB, func()) {
 // TODO: this function assumes that numWorkers <= num of effective work items. If the assumption
 // isn't met it's buggy. But it should be easy to fix that: at some point, do that.
 func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int) ([]work, map[int]struct{}) {
-	numWorkItems := numWorkers
-	if numWorkers < len(cfg.Traces) {
-		numWorkItems = len(cfg.Traces)
-	}
+	numWorkItems := max(numWorkers, len(cfg.Traces))
 	workItems := make([]work, len(cfg.Traces), numWorkItems)
 
 	for i, t := range cfg.Traces {
@@ -355,8 +352,8 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		// get the index of the trace this this worker must process.
 		traceIdx := i % len(cfg.Traces)
 
-		work, processorEventsChan := newWorkForProcessor(ctx, cfg, traceIdx, numWorkers, i)
-		workItems = append(workItems, work)
+		w, processorEventsChan := newWorkForProcessor(ctx, cfg, traceIdx, numWorkers, i)
+		workItems = append(workItems, w)
 
 		// wire the out channel for the corresponding reader.
 		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, processorEventsChan)
