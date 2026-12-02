@@ -431,7 +431,10 @@ func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workItemIdx int) (startClu
 func newClustersForProcessorOrDie(ctx context.Context, cfg *Cfg, trace *traceCfg, startClusterIdx, endClusterIdx int) []*cluster {
 	clusters := make([]*cluster, endClusterIdx-startClusterIdx)
 
-	// TODO: this loop is perversely inefficient, speed it up.
+	// This loop is inefficient, since it re-runs, identical, for multiple invocations of this
+	// function, and each invocation only cares about a subset of the iterations; different
+	// invocations care about mutually exclusive iterations. But in my use case, each loop has a
+	// small number of iterations (e.g. tens to hundreds), so I don't care about the inefficiency.
 outer:
 	for agentI, agent := range cfg.Agents {
 		for specI, spec := range trace.Specs {
