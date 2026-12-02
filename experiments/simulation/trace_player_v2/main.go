@@ -352,6 +352,7 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 	}
 
 	for i := len(cfg.Traces); i < numWorkers; i++ {
+		// get the index of the trace this this worker must process.
 		traceIdx := i % len(cfg.Traces)
 
 		w, procEventsChan := newWorkForProcessor(ctx, cfg, traceIdx, numWorkers, i)
