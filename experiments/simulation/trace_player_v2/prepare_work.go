@@ -26,6 +26,9 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 	numWorkItems := max(numWorkers, len(cfg.Traces))
 	workItems := make([]work, len(cfg.Traces), numWorkItems)
 
+	// Prepare "read" work items. If there aren't enough workers to have separate
+	// readers and processors, some "read" work items will also act as "process"
+	// work items.
 	for i, t := range cfg.Traces {
 		w := work{
 			machineID:          t.MachineID,
