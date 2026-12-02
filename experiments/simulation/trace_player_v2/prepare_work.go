@@ -49,6 +49,7 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		workItems[i] = w
 	}
 
+	// Now, generate work items that are only of type "process".
 	for i := len(cfg.Traces); i < numWorkers; i++ {
 		// get the index of the trace this this worker must process.
 		traceIdx := i % len(cfg.Traces)
@@ -60,6 +61,21 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, processorEventsChan)
 	}
 
+	// The following loop runs only when there are less workers than traces.
+	// In that case, the number of work items is the same as the number of
+	// traces, which means that there are more work items than workers. Thus,
+	// some workers must process more than one work item. But a worker can
+	// process only one work item at a time, and we don't know ahead of time
+	// which worker will finish its first work item first, so assigning the
+	// extra work items to workers now would be inefficient: worker i could be
+	// assigned 2 work items, worker j only 1, but j could finish its only work
+	// item much earlier than worker i, so it could already start working on i's
+	// second work item, and the simulation would finish faster. We take the
+	// following approach. Worker i always starts working on work item at index
+	// i. As soon as a worker is done with its current work item, it checks
+	// whether there are any leftover work items (i.e., those with index >= w,
+	// where w is the number of workers). If it finds one, it begins work on
+	// that work item (and removes it from the set of leftover work items).
 	workLeftovers := make(map[int]struct{})
 	for i := numWorkers; i < len(cfg.Traces); i++ {
 		workLeftovers[i] = struct{}{}
