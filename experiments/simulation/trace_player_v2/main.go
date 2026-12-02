@@ -341,7 +341,7 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 				for agentI, agent := range cfg.Agents {
 					for hostResI, hostResources := range cfg.HostResources {
 						clusterIdx := agentI*len(c.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
-						w.clusters[clusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent.Name, hostResources.Name, agent, spec.NumHosts, hostResources, c.CXLMemPercent)
+						w.clusters[clusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, c.CXLMemPercent)
 					}
 				}
 			}
@@ -395,7 +395,7 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 					if clusterIdx >= endClusterIdx {
 						break outer
 					}
-					thisProcClusters[clusterIdx-startClusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent.Name, hostResources.Name, agent, spec.NumHosts, hostResources, clus.CXLMemPercent)
+					thisProcClusters[clusterIdx-startClusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, clus.CXLMemPercent)
 				}
 			}
 		}
@@ -421,7 +421,7 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 	return workItems, workLeftovers
 }
 
-func newClusterOrDie(ctx context.Context, schedAlgo, agentName, hostType string, agent agentCfg, numHosts int, hostResources hostResourcesCfg, cxlMemPercent float64) *cluster {
+func newClusterOrDie(ctx context.Context, schedAlgo string, agent agentCfg, numHosts int, hostResources hostResourcesCfg, cxlMemPercent float64) *cluster {
 	agents := make([]hostAgent, numHosts)
 	hosts := make([]runtime.Object, numHosts)
 
@@ -440,7 +440,7 @@ func newClusterOrDie(ctx context.Context, schedAlgo, agentName, hostType string,
 
 	for i := range numHosts {
 		agents[i] = newHostAgentOrDie(mi, agent.TopologyManagerPolicy, agent.TopologyManagerOptions)
-		if agentName == "stinglet" {
+		if agent.Name == "stinglet" {
 			hosts[i] = newHost(fmt.Sprintf("host-%d", i), hostNormalBytes, hostCXLBytes, hostCPUs)
 		} else {
 			hosts[i] = newHost(fmt.Sprintf("host-%d", i), hostNormalBytes+hostCXLBytes, 0, hostCPUs)
@@ -449,15 +449,15 @@ func newClusterOrDie(ctx context.Context, schedAlgo, agentName, hostType string,
 
 	return &cluster{
 		schedAlgo:                     schedAlgo,
-		agentName:                     agentName,
-		hostType:                      hostType,
+		agentName:                     agent.Name,
+		hostType:                      hostResources.Name,
 		agents:                        agents,
 		totHostMemBytes:               hostNormalBytes + hostCXLBytes,
 		hostNormalMemBytes:            hostNormalBytes,
 		hostCXLMemBytes:               hostCXLBytes,
 		totHostCPUs:                   hostCPUs,
 		agentRejectReasonToCount:      make(map[string]uint64),
-		scheduler:                     newSchedulerOrDie(ctx, schedAlgo, hosts, agentName == "stinglet"),
+		scheduler:                     newSchedulerOrDie(ctx, schedAlgo, hosts, agent.Name == "stinglet"),
 		admittedVMIDToHost:            make(map[int64]int),
 		admittedVMIDToPod:             make(map[int64]*v1.Pod),
 		curHostsWorthOfMemUtilSamples: make([]float64, 0, 250),
