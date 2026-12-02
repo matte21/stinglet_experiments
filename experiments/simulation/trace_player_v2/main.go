@@ -329,8 +329,8 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 			db:                 db,
 		}
 
-		workItemIsBothReaderAndProcessor := i >= numWorkers-len(cfg.Traces)
-		if workItemIsBothReaderAndProcessor {
+		workItemIsBothReadAndProcess := i >= numWorkers-len(cfg.Traces)
+		if workItemIsBothReadAndProcess {
 			// If we're here readers of trace events are also processors of events.
 			numClusters := len(t.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 			w.clusters = make([]*cluster, numClusters)
