@@ -38,7 +38,10 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 
 		readerAlsoProcesses := i >= numWorkers-len(cfg.Traces)
 		if readerAlsoProcesses {
-			// If we're here readers of trace events are also processors of events.
+			// If we're here readers of trace events are also processors of events,
+			// so the work item comprises both "read" and "process" work. We've
+			// already added the read work earlier, we now add the "process" work,
+			// which concretely consists of one or more "clusters".
 			numClusters := len(t.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 			w.clusters = newClustersForProcessorOrDie(ctx, cfg, t, 0, numClusters)
 		}
