@@ -379,31 +379,15 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		}
 		endClusterIdx := startClusterIdx + numClustersForThisProcessor
 
-		thisProcClusters := make([]*cluster, numClustersForThisProcessor)
-
-		// TODO: this loop is perversely inefficient, speed it up.
-	outer:
-		for agentI, agent := range cfg.Agents {
-			for specI, spec := range trace.Specs {
-				for hostResI, hostResources := range cfg.HostResources {
-					clusterIdx := agentI*len(trace.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
-					if clusterIdx < startClusterIdx {
-						continue
-					}
-					if clusterIdx >= endClusterIdx {
-						break outer
-					}
-					thisProcClusters[clusterIdx-startClusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, trace.CXLMemPercent)
-				}
-			}
-		}
+		clusters := newClustersForProcessorOrDie(ctx, cfg, trace, startClusterIdx, endClusterIdx)
 
 		ch := make(chan traceEvent, 5)
+
 		w := work{
 			machineID:          trace.MachineID,
 			logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
 			inChan:             ch,
-			clusters:           thisProcClusters,
+			clusters:           clusters,
 		}
 		// wire the out channel for the corresponding reader.
 		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, ch)
@@ -417,6 +401,33 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 	}
 
 	return workItems, workLeftovers
+}
+
+// newClustersForProcessorOrDie creates the clusters of `trace` whose index is in
+// [startClusterIdx, endClusterIdx). A cluster's index is determined by its agent, spec and host
+// resources: agentI*numSpecs*numHostResources + specI*numHostResources + hostResI. The cluster
+// with index i is at position i-startClusterIdx in the returned slice.
+func newClustersForProcessorOrDie(ctx context.Context, cfg *Cfg, trace *traceCfg, startClusterIdx, endClusterIdx int) []*cluster {
+	clusters := make([]*cluster, endClusterIdx-startClusterIdx)
+
+	// TODO: this loop is perversely inefficient, speed it up.
+outer:
+	for agentI, agent := range cfg.Agents {
+		for specI, spec := range trace.Specs {
+			for hostResI, hostResources := range cfg.HostResources {
+				clusterIdx := agentI*len(trace.Specs)*len(cfg.HostResources) + specI*len(cfg.HostResources) + hostResI
+				if clusterIdx < startClusterIdx {
+					continue
+				}
+				if clusterIdx >= endClusterIdx {
+					break outer
+				}
+				clusters[clusterIdx-startClusterIdx] = newClusterOrDie(ctx, spec.SchedulingAlgo, agent, spec.NumHosts, hostResources, trace.CXLMemPercent)
+			}
+		}
+	}
+
+	return clusters
 }
 
 func newClusterOrDie(ctx context.Context, schedAlgo string, agent agentCfg, numHosts int, hostResources hostResourcesCfg, cxlMemPercent float64) *cluster {
