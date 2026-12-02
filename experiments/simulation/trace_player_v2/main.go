@@ -355,11 +355,11 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		// get the index of the trace this this worker must process.
 		traceIdx := i % len(cfg.Traces)
 
-		w, procEventsChan := newWorkForProcessor(ctx, cfg, traceIdx, numWorkers, i)
-		workItems = append(workItems, w)
+		work, processorEventsChan := newWorkForProcessor(ctx, cfg, traceIdx, numWorkers, i)
+		workItems = append(workItems, work)
 
 		// wire the out channel for the corresponding reader.
-		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, procEventsChan)
+		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, processorEventsChan)
 	}
 
 	workLeftovers := make(map[int]struct{})
