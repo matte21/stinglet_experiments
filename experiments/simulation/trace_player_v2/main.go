@@ -348,41 +348,12 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		workItems[i] = w
 	}
 
-	// Minimum number of workers that are only processors for each cfg trace AKA machine ID.
-	minNumProcessorsOnly := (numWorkers / len(cfg.Traces)) - 1
-
-	// All trace indices < the following one have one more processor on top of minNumProcessorsOnly.
-	minTraceIdxWOExtraProcessor := numWorkers % len(cfg.Traces)
-
 	for i := len(cfg.Traces); i < numWorkers; i++ {
 		traceIdx := i % len(cfg.Traces)
-
-		numProcessorsForThisTrace := minNumProcessorsOnly
-		if traceIdx < minTraceIdxWOExtraProcessor {
-			numProcessorsForThisTrace++
-		}
-
 		trace := cfg.Traces[traceIdx]
-		totNumClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
-
-		// Now, determine how many clusters this processor must process.
-		procIdx := i / len(cfg.Traces)
-
-		numClustersForThisProcessor := totNumClusters / numProcessorsForThisTrace
-		maxProcIdxWExcessCluster := totNumClusters % numProcessorsForThisTrace
-		if procIdx <= maxProcIdxWExcessCluster {
-			numClustersForThisProcessor++
-		}
-		startClusterIdx := (procIdx - 1) * numClustersForThisProcessor
-		if procIdx > maxProcIdxWExcessCluster {
-			startClusterIdx += maxProcIdxWExcessCluster
-		}
-		endClusterIdx := startClusterIdx + numClustersForThisProcessor
-
+		startClusterIdx, endClusterIdx := clusterIndicesForProcessor(cfg, numWorkers, i)
 		clusters := newClustersForProcessorOrDie(ctx, cfg, trace, startClusterIdx, endClusterIdx)
-
 		ch := make(chan traceEvent, 5)
-
 		w := work{
 			machineID:          trace.MachineID,
 			logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
@@ -391,7 +362,6 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 		}
 		// wire the out channel for the corresponding reader.
 		workItems[traceIdx].outChans = append(workItems[traceIdx].outChans, ch)
-
 		workItems = append(workItems, w)
 	}
 
@@ -401,6 +371,46 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 	}
 
 	return workItems, workLeftovers
+}
+
+// clusterIndicesForProcessor returns the range [startClusterIdx, endClusterIdx) of the indices of
+// the clusters that the processor-only work item with index workItemIdx must process.
+// workItemIdx must be >= len(cfg.Traces): the work items before that are the trace readers.
+//
+// Processors are assigned to traces round-robin, and the clusters of a trace are split as evenly
+// as possible among the processors of that trace.
+func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workItemIdx int) (startClusterIdx, endClusterIdx int) {
+	traceIdx := workItemIdx % len(cfg.Traces)
+	trace := cfg.Traces[traceIdx]
+
+	// Minimum number of workers that are only processors for each cfg trace AKA machine ID.
+	minNumProcessorsOnly := (numWorkers / len(cfg.Traces)) - 1
+
+	// All trace indices < the following one have one more processor on top of minNumProcessorsOnly.
+	minTraceIdxWOExtraProcessor := numWorkers % len(cfg.Traces)
+
+	numProcessorsForThisTrace := minNumProcessorsOnly
+	if traceIdx < minTraceIdxWOExtraProcessor {
+		numProcessorsForThisTrace++
+	}
+
+	totNumClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
+
+	// Now, determine how many clusters this processor must process.
+	procIdx := workItemIdx / len(cfg.Traces)
+
+	numClustersForThisProcessor := totNumClusters / numProcessorsForThisTrace
+	maxProcIdxWExcessCluster := totNumClusters % numProcessorsForThisTrace
+	if procIdx <= maxProcIdxWExcessCluster {
+		numClustersForThisProcessor++
+	}
+	startClusterIdx = (procIdx - 1) * numClustersForThisProcessor
+	if procIdx > maxProcIdxWExcessCluster {
+		startClusterIdx += maxProcIdxWExcessCluster
+	}
+	endClusterIdx = startClusterIdx + numClustersForThisProcessor
+
+	return startClusterIdx, endClusterIdx
 }
 
 // newClustersForProcessorOrDie creates the clusters of `trace` whose index is in
