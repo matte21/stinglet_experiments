@@ -332,7 +332,8 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 			db:                 db,
 		}
 
-		if i >= numWorkers-len(cfg.Traces) {
+		workItemIsBothReaderAndProcessor := i >= numWorkers-len(cfg.Traces)
+		if workItemIsBothReaderAndProcessor {
 			// If we're here readers of trace events are also processors of events.
 			numClusters := len(t.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 			w.clusters = make([]*cluster, numClusters)
@@ -434,7 +435,8 @@ func newClustersForProcessorOrDie(ctx context.Context, cfg *Cfg, trace *traceCfg
 	// This loop is inefficient, since it re-runs, identical, for multiple invocations of this
 	// function, and each invocation only cares about a subset of the iterations; different
 	// invocations care about mutually exclusive iterations. But in my use case, each loop has a
-	// small number of iterations (e.g. tens to hundreds), so I don't care about the inefficiency.
+	// small number of iterations (e.g., tens to hundreds at worst), so I don't care about the
+	// inefficiency.
 outer:
 	for agentI, agent := range cfg.Agents {
 		for specI, spec := range trace.Specs {
