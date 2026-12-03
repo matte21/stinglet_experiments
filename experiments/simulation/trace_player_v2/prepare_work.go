@@ -127,19 +127,30 @@ func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workerIdx int) (startClust
 
 	numTraceClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 
-	// Now, determine how many clusters this processor must process.
-	procIdx := workerIdx / numTraces
-
-	numClustersForThisProcessor := numTraceClusters / numTraceProcs
-	maxProcIdxWExcessCluster := numTraceClusters % numTraceProcs
-	if procIdx <= maxProcIdxWExcessCluster {
-		numClustersForThisProcessor++
+	// Now, determine which clusters this processor must process. Ideally,
+	// each processor processes the same number of clusters:
+	// num clusters / num processors. But the number of clusters might not be a
+	// multiple of the number of processors => there can be an excess of
+	// X clusters that must be distributed among processors. To keep the workload
+	// of each processor as balanced as possible, we distribute each of the X
+	// excess clusters to the processors with index [0,X): those processors thus
+	// process one more cluster than the others. If there are C clusters in
+	// total (with indices [0,C)), each processor processes a contiguous subset
+	// of clusters. e.g., if processors 0 and 1 must process W clusters each,
+	// processor 0 processes clusters [0,W), processor 1 processes clusters
+	// [W,2W), etc... . If processor 0 must process W+1 clusters and processor 1
+	// only W, then they process clusters [0, W+1) and [W+1, 2W+1) respectively.
+	procIdx := (workerIdx / numTraces) - 1
+	numProcClusters := numTraceClusters / numTraceProcs
+	numExcessClusters := numTraceClusters % numTraceProcs
+	if procIdx < numExcessClusters {
+		numProcClusters++
 	}
-	startClusterIdx = (procIdx - 1) * numClustersForThisProcessor
-	if procIdx > maxProcIdxWExcessCluster {
-		startClusterIdx += maxProcIdxWExcessCluster
+	startClusterIdx = procIdx * numProcClusters
+	if procIdx >= numExcessClusters {
+		startClusterIdx += numExcessClusters
 	}
-	endClusterIdx = startClusterIdx + numClustersForThisProcessor
+	endClusterIdx = startClusterIdx + numProcClusters
 
 	return startClusterIdx, endClusterIdx
 }
