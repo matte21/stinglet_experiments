@@ -107,27 +107,31 @@ func newWorkForProcessor(ctx context.Context, cfg *Cfg, traceIdx, numWorkers, wo
 // Processors are assigned to traces round-robin, and the clusters of a trace are split as evenly
 // as possible among the processors of that trace.
 func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workerIdx int) (startClusterIdx, endClusterIdx int) {
-	traceIdx := workerIdx % len(cfg.Traces)
+	// Glossary: "proc" = "processor"
+
+	numTraces := len(cfg.Traces)
+	traceIdx := workerIdx % numTraces
 	trace := cfg.Traces[traceIdx]
 
-	// Minimum number of workers that are only processors for each cfg trace AKA machine ID.
-	minNumProcessorsOnly := (numWorkers / len(cfg.Traces)) - 1
-
-	// All trace indices < the following one have one more processor on top of minNumProcessorsOnly.
-	minTraceIdxWOExtraProcessor := numWorkers % len(cfg.Traces)
-
-	numProcessorsForThisTrace := minNumProcessorsOnly
-	if traceIdx < minTraceIdxWOExtraProcessor {
-		numProcessorsForThisTrace++
+	// Each trace has (roughly) the same number of workers: numWorkers / numTraces.
+	// But one worker of the trace is the reader of the trace, not a processor, thus the "-1".
+	// Furthermore, if the number of workers is not a multiple of the number of traces, some traces
+	// have one extra worker. More precisely, if d = numWorkers % numTraces, there are "d" excess
+	// workers. To distribute workers as evenly as possible among traces, we assign one such
+	// additional worker (which acts as processor) to the traces with index [0,d), hence the "if"
+	// that increments the number of processors.
+	numTraceProcs := (numWorkers / numTraces) - 1
+	if traceIdx < numWorkers%numTraces {
+		numTraceProcs++
 	}
 
-	totNumClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
+	numTraceClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 
 	// Now, determine how many clusters this processor must process.
-	procIdx := workerIdx / len(cfg.Traces)
+	procIdx := workerIdx / numTraces
 
-	numClustersForThisProcessor := totNumClusters / numProcessorsForThisTrace
-	maxProcIdxWExcessCluster := totNumClusters % numProcessorsForThisTrace
+	numClustersForThisProcessor := numTraceClusters / numTraceProcs
+	maxProcIdxWExcessCluster := numTraceClusters % numTraceProcs
 	if procIdx <= maxProcIdxWExcessCluster {
 		numClustersForThisProcessor++
 	}
