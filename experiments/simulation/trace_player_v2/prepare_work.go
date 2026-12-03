@@ -85,15 +85,15 @@ func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int)
 }
 
 // newWorkForProcessor returns the work item for a processor-only worker, and the send side of the
-// channel that the work item receives trace events from (to be wired to the trace's reader).
+// channel that the worker receives trace events from (to be wired to the trace's reader).
 func newWorkForProcessor(ctx context.Context, cfg *Cfg, traceIdx, numWorkers, workerIdx int) (work, chan<- traceEvent) {
-	trace := cfg.Traces[traceIdx]
+	t := cfg.Traces[traceIdx]
 	startClusterIdx, endClusterIdx := clusterIndicesForProcessor(cfg, numWorkers, workerIdx)
-	clusters := newClustersForProcessorOrDie(ctx, cfg, trace, startClusterIdx, endClusterIdx)
+	clusters := newClustersForProcessorOrDie(ctx, cfg, t, startClusterIdx, endClusterIdx)
 	ch := make(chan traceEvent, eventsBufferLength)
 	w := work{
-		machineID:          trace.MachineID,
-		logginPeriodEvents: midToLoggingPeriod[trace.MachineID],
+		machineID:          t.MachineID,
+		logginPeriodEvents: midToLoggingPeriod[t.MachineID],
 		inChan:             ch,
 		clusters:           clusters,
 	}
@@ -101,13 +101,13 @@ func newWorkForProcessor(ctx context.Context, cfg *Cfg, traceIdx, numWorkers, wo
 }
 
 // clusterIndicesForProcessor returns the range [startClusterIdx, endClusterIdx) of the indices of
-// the clusters that the processor-only work item with index workItemIdx must process.
-// workItemIdx must be >= len(cfg.Traces): the work items before that are the trace readers.
+// the clusters that the processor with index workerIdx must process.
+// workerIdx must be >= len(cfg.Traces): the work items before that are the trace readers.
 //
 // Processors are assigned to traces round-robin, and the clusters of a trace are split as evenly
 // as possible among the processors of that trace.
-func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workItemIdx int) (startClusterIdx, endClusterIdx int) {
-	traceIdx := workItemIdx % len(cfg.Traces)
+func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workerIdx int) (startClusterIdx, endClusterIdx int) {
+	traceIdx := workerIdx % len(cfg.Traces)
 	trace := cfg.Traces[traceIdx]
 
 	// Minimum number of workers that are only processors for each cfg trace AKA machine ID.
@@ -124,7 +124,7 @@ func clusterIndicesForProcessor(cfg *Cfg, numWorkers, workItemIdx int) (startClu
 	totNumClusters := len(trace.Specs) * len(cfg.Agents) * len(cfg.HostResources)
 
 	// Now, determine how many clusters this processor must process.
-	procIdx := workItemIdx / len(cfg.Traces)
+	procIdx := workerIdx / len(cfg.Traces)
 
 	numClustersForThisProcessor := totNumClusters / numProcessorsForThisTrace
 	maxProcIdxWExcessCluster := totNumClusters % numProcessorsForThisTrace
