@@ -91,6 +91,50 @@ type cluster struct {
 	curHostsWorthOfMemUtilSamples []float64
 }
 
+// "work" describes a unit of work that a worker goroutine (worker) performs.
+// Each worker works on only one "work" at a time, but when done with its
+// current "work", it can start working on a new one.
+//
+// There are three types of "work": read, process, and read+process.
+// A worker's type is determined by the type of its current "work": reader (if
+// its "work" is of type read), processor, reader+processor.
+//
+// A read "work" consists of reading events from a trace of workload arrivals
+// and departures and dispatching the events to the processors.
+// A process "work" consists of playing trace events received from a reader;
+// what it means to "play" an event is explained in the last two paragraphs.
+// A read+process "work" consists of reading trace events and directly playing
+// them (without dispatching them to a separate processor).
+//
+// Read "works" are defined by having a non-nil db field, which is the
+// connection to the sql database that contains the trace events, and a nil
+// or empty clusters field.
+// Process "works" are defined by having a nil db field, and a non-empty
+// clusters field (i.e. they have at least one cluster).
+// Read+process "works" have both a non-nil db and a non-empty clusters field.
+//
+// A reader dispatches trace events to processors by sending the events to
+// the channels in the slice outChans (there's one channel per processor).
+// Processors read from the other end of the channel, which is stored in the
+// field "inChan" of their "work". It's up to the code that arranges the work
+// and launches the workers to wire the channels between readers and processors
+// correctly.
+//
+// Finally, each process and read+process "work" has one or more clusters
+// (stored in the clusters slice). A cluster consists of a set of simulated
+// hosts each running an agent (stinglet or kubelet configured in a certain
+// way), and a cluster scheduler that schedules workloads over those hosts.
+// Trace events are either workload arrivals or departures: playing an event
+// means submitting the worload to the scheduler in case of arrival, removing
+// the workload from the cluster in case of departure.
+// A processor or reader+processor can have more than one cluster. If so, it
+// plays the event in all clusters (either sequentially or in parallel);
+// different clusters are meant to share nothing and be completely independent
+// in terms of state.
+// Note: actually, it can happen that a process "work" has 0 clusters in some
+// cases (see the comment on function prepareWorkOrDie). In such cases, the
+// processor silently ignores the events that it receives, which is harmless
+// (though wasteful, because its goroutine is wasted).
 type work struct {
 	machineID          int
 	logginPeriodEvents int64

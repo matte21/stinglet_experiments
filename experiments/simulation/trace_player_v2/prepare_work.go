@@ -20,8 +20,36 @@ import (
 	"k8s.io/kubernetes/pkg/scheduler/profile"
 )
 
-// TODO: this function assumes that numWorkers <= num of effective work items. If the assumption
-// isn't met it's buggy. But it should be easy to fix that: at some point, do that.
+// prepareWorkOrDie returns a slice with structs of type "work". Those work items represent all
+// the work that needs to be done during the simulation. i.e., the simulation completes when all
+// works in the returned slice have been completed. Before you read this comment it's recommended
+// that you read the comment on type work.
+//
+// Let T = number of traces to simulate and W = number of workers. If W <= T, T work items
+// are returned; if W > T, W work items are returned. Each work item is for a single trace; work
+// items 0, T, 2T, ... are for trace 0, work items 1, T+1, 2T+1, ... are for trace 1, and so on.
+// Note that some traces can have more work items than others. e.g., with T = 2 and W = 3, trace 0
+// has 2 work items, trace 1 only 1.
+//
+// When launched, the generic worker i begins working on the work item with index i.
+//
+// If W == T, all work items are of type read+process: each worker reads trace events and directly
+// processes them. The same is true if W < T, but in that case some workers need to work on more
+// than one work item. Exclusively in this case, prepareWorkOrDie returns a non-empty set ("leftover
+// set") as second argument, with the indices of the work items on which no worker can start to work
+// immediately. As soon as a worker is done on a work item, it extracts (and removes) one index from
+// the leftover set, and begins working on the corresponding work item.
+//
+// If W > T, at least 1 trace has two or more work items. Traces with just 1 work item still
+// behave as described above (the work item acts as both read and process work). Traces with more
+// than one work item split the work: the work item with the lowest index is the read work, whereas
+// all the other work items for that trace are process work. If a trace has multiple clusters (C)
+// and multiple processors (P), the clusters are distributed among its processors as evenly as
+// possible: each processors gets at least C / P clusters, and if there's a remainder R, R
+// processors (those with the lowest indices) get one more cluster than the others. In the
+// degenerate case of P > C, P-C processors are given 0 clusters, and they process trace events by
+// silently ignoring them, which albeit wasteful (their goroutine do nothing), doesn't violate
+// correctness.
 func prepareWorkOrDie(ctx context.Context, db *sql.DB, cfg *Cfg, numWorkers int) ([]work, map[int]struct{}) {
 	numWorkItems := max(numWorkers, len(cfg.Traces))
 	workItems := make([]work, len(cfg.Traces), numWorkItems)
